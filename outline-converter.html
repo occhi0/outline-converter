@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outline Converter · SAGOMA</title>
+<style>
+  :root{
+    --bg:#eef1f3;--panel:#ffffff;--ink:#1d2b34;--muted:#667783;--line:#cfd7dd;
+    --accent:#16a34a;--accent2:#2563eb;--bad:#b91c1c;
+    --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans)}
+  header{padding:14px 18px;background:var(--panel);border-bottom:1px solid var(--line)}
+  h1{margin:0;font-size:18px;letter-spacing:.04em} h1 span{color:var(--accent)}
+  header p{margin:4px 0 0;color:var(--muted);font-size:13px}
+  main{display:grid;grid-template-columns:330px 1fr;min-height:calc(100vh - 62px)}
+  aside{background:var(--panel);border-right:1px solid var(--line);padding:14px;overflow:auto}
+  section{padding:14px;min-width:0}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+  .box h2{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:var(--accent2)}
+  label{font-size:13px;font-weight:600;display:block;margin:10px 0 4px}
+  input[type=file],input[type=number],select{width:100%;padding:8px;border:1px solid var(--line);border-radius:7px;background:white;color:var(--ink)}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  button{width:100%;border:0;border-radius:8px;padding:10px;margin-top:8px;font-weight:800;cursor:pointer}
+  .primary{background:var(--accent);color:white}.secondary{background:#e8eef8;color:#163b72}.ghost{background:white;border:1px solid var(--line);color:var(--ink)}
+  .hint{font-size:12px;color:var(--muted);line-height:1.45;margin:7px 0 0}
+  .status{font-family:var(--mono);font-size:12px;color:var(--muted);white-space:pre-wrap;line-height:1.45}
+  .status.err{color:var(--bad)} .status.ok{color:#166534}
+  .swatch{display:inline-block;width:20px;height:20px;border:1px solid var(--line);border-radius:4px;vertical-align:middle;margin-left:6px;background:#fff}
+  .view{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;min-height:240px;margin-bottom:14px}
+  .view h3{margin:0;padding:8px 10px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted);font-weight:700}
+  canvas{display:block;width:100%;height:auto;background:#f8fafc;image-rendering:auto;cursor:crosshair}
+  #svgPreview{display:block;width:100%;height:420px;background:#f8fafc}
+  .check{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px}.check input{accent-color:var(--accent)}
+  .source-panel{display:none}
+  .source-panel.active{display:block}
+  @media(max-width:900px){main{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Outline Converter <span>· SAGOMA</span></h1>
+  <p>Load a photo or an STL and download a <b>default.svg</b> outline ready for MakerWorld/OpenSCAD.</p>
+</header>
+
+<main>
+  <aside>
+    <div class="box">
+      <h2>0 · Source</h2>
+      <label for="source">File type</label>
+      <select id="source">
+        <option value="image" selected>Image JPG / PNG / WebP</option>
+        <option value="stl">STL → 2D projection</option>
+      </select>
+    </div>
+
+    <div class="box source-panel active" id="panelImage">
+      <h2>1 · Image</h2>
+      <label for="fileImage">Load image</label>
+      <p class="hint">Best results: plain white background (JPEG) or transparent background (PNG). Avoid shadows and reflections.</p>
+      <input id="fileImage" type="file" accept="image/*">
+      <button class="ghost" id="sampleCorners">Use average corner colour as background</button>
+      <p class="hint">Or click on the photo to manually sample the background colour. Background: <span id="swatch" class="swatch"></span></p>
+
+      <label for="threshold">Background tolerance <span class="value"><span id="thresholdV">45</span></span></label>
+      <input id="threshold" type="range" min="5" max="220" step="1" value="45">
+      <label class="check"><input id="invert" type="checkbox"> Invert selection</label>
+      <label class="check"><input id="cleanup" type="checkbox" checked> Clean edges / close small holes</label>
+    </div>
+
+    <div class="box source-panel" id="panelStl">
+      <h2>1 · STL</h2>
+      <label for="fileStl">Load STL</label>
+      <input id="fileStl" type="file" accept=".stl">
+      <label for="projection">Projection</label>
+      <select id="projection">
+        <option value="z" selected>Top view, Z axis</option>
+        <option value="y">Front view, Y axis</option>
+        <option value="x">Side view, X axis</option>
+      </select>
+      <label for="stlResolution">Silhouette resolution <span class="value"><span id="stlResolutionV">900</span> px</span></label>
+      <input id="stlResolution" type="range" min="300" max="1400" step="50" value="900">
+      <p class="hint">Lower the resolution for heavy STL files. Raise it for a more precise outline.</p>
+    </div>
+
+    <div class="box">
+      <h2>2 · Final SVG</h2>
+      <label for="realWidth">Real object width in SVG <span class="value"><span id="realWidthV">100</span> mm</span></label>
+      <input id="realWidth" type="range" min="10" max="500" step="1" value="100">
+      <label for="simplify">Outline simplification <span class="value"><span id="simplifyV">0.8</span> mm</span></label>
+      <input id="simplify" type="range" min="0" max="5" step="0.1" value="0.8">
+      <label for="smooth">Smoothing <span class="value"><span id="smoothV">2</span></span></label>
+      <input id="smooth" type="range" min="0" max="8" step="1" value="2">
+      <label for="padding">SVG margin <span class="value"><span id="paddingV">2</span> mm</span></label>
+      <input id="padding" type="range" min="0" max="20" step="0.5" value="2">
+    </div>
+
+    <div class="box">
+      <h2>3 · Actions</h2>
+      <button class="primary" id="process">Generate outline</button>
+      <button class="secondary" id="download" disabled>Download default.svg</button>
+      <button class="ghost" id="reset">Reset all</button>
+      <p id="status" class="status">Choose an image or STL and load a file.</p>
+    </div>
+  </aside>
+
+  <section>
+    <div class="view">
+      <h3>Original / source</h3>
+      <canvas id="original" width="300" height="180"></canvas>
+    </div>
+    <div class="view">
+      <h3>Mask / silhouette</h3>
+      <canvas id="mask" width="300" height="180"></canvas>
+    </div>
+    <div class="view">
+      <h3>Exported SVG preview</h3>
+      <svg id="svgPreview" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+  </section>
+</main>
+
+<script>
+'use strict';
+
+const $ = id => document.getElementById(id);
+const originalCanvas = $('original');
+const maskCanvas = $('mask');
+const octx = originalCanvas.getContext('2d', {willReadFrequently:true});
+const mctx = maskCanvas.getContext('2d', {willReadFrequently:true});
+
+let loadedImage = false;
+let stlTriangles = null;
+let bg = {r:255,g:255,b:255};
+let lastSvg = '';
+const MAX_DIM = 1100;
+
+function setStatus(msg, type=''){
+  const s = $('status');
+  s.className = 'status ' + type;
+  s.textContent = msg;
+}
+function updateValues(){
+  $('thresholdV').textContent = $('threshold').value;
+  $('realWidthV').textContent = $('realWidth').value;
+  $('simplifyV').textContent = Number($('simplify').value).toFixed(1);
+  $('smoothV').textContent = $('smooth').value;
+  $('paddingV').textContent = $('padding').value;
+  $('stlResolutionV').textContent = $('stlResolution').value;
+}
+function updateSwatch(){
+  $('swatch').style.background = `rgb(${bg.r},${bg.g},${bg.b})`;
+}
+function setCanvasSize(c,w,h){
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+}
+function clearCanvas(c){
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0,0,c.width,c.height);
+}
+function clearSvg(){
+  lastSvg = '';
+  $('download').disabled = true;
+  const preview = $('svgPreview');
+  preview.innerHTML = '';
+  preview.removeAttribute('viewBox');
+}
+
+['threshold','realWidth','simplify','smooth','padding','stlResolution'].forEach(id=>{
+  $(id).addEventListener('input',()=>{updateValues(); autoProcess();});
+});
+['invert','cleanup','projection'].forEach(id=>$(id).addEventListener('change',autoProcess));
+updateValues(); updateSwatch();
+
+$('source').addEventListener('change',()=>{
+  document.querySelectorAll('.source-panel').forEach(p=>p.classList.remove('active'));
+  $('panel' + $('source').value.charAt(0).toUpperCase() + $('source').value.slice(1)).classList.add('active');
+  clearSvg();
+  setStatus('Source changed. Load a file or press Generate outline.');
+});
+
+$('fileImage').addEventListener('change', ev => {
+  const f = ev.target.files && ev.target.files[0];
+  if(!f) return;
+  const img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(img.src);
+    const scale = Math.min(1, MAX_DIM / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+    setCanvasSize(originalCanvas,w,h);
+    setCanvasSize(maskCanvas,w,h);
+    octx.clearRect(0,0,w,h);
+    octx.drawImage(img, 0, 0, w, h);
+    autoBackgroundFromCorners();
+    loadedImage = true;
+    setStatus(`Image loaded: ${w} × ${h} px.`, 'ok');
+    processImage();
+  };
+  img.onerror = () => setStatus('Could not read this image.', 'err');
+  img.src = URL.createObjectURL(f);
+});
+
+$('fileStl').addEventListener('change', ev => {
+  const f = ev.target.files && ev.target.files[0];
+  if(!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try{
+      stlTriangles = parseSTL(reader.result);
+      setStatus(`STL loaded: ${stlTriangles.length/9} triangles.`, 'ok');
+      processSTL();
+    }catch(e){
+      stlTriangles = null;
+      setStatus(e.message || 'Error reading STL.', 'err');
+    }
+  };
+  reader.readAsArrayBuffer(f);
+});
+
+$('sampleCorners').addEventListener('click', () => {
+  if(!loadedImage) return;
+  autoBackgroundFromCorners();
+  processImage();
+});
+
+originalCanvas.addEventListener('click', ev => {
+  if($('source').value !== 'image' || !loadedImage) return;
+  const r = originalCanvas.getBoundingClientRect();
+  const x = Math.floor((ev.clientX-r.left) * originalCanvas.width / r.width);
+  const y = Math.floor((ev.clientY-r.top) * originalCanvas.height / r.height);
+  const px = octx.getImageData(x,y,1,1).data;
+  bg = {r:px[0], g:px[1], b:px[2]};
+  updateSwatch();
+  processImage();
+});
+
+$('process').addEventListener('click',()=>{
+  const src = $('source').value;
+  if(src==='image') processImage();
+  if(src==='stl') processSTL();
+});
+$('download').addEventListener('click',()=>{
+  if(!lastSvg) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lastSvg], {type:'image/svg+xml'}));
+  a.download = 'default.svg';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
+});
+$('reset').addEventListener('click', resetAll);
+
+function autoProcess(){
+  const src = $('source').value;
+  if(src==='image' && loadedImage) processImage();
+  if(src==='stl' && stlTriangles) processSTL();
+}
+
+function resetAll(){
+  loadedImage = false;
+  stlTriangles = null;
+  bg = {r:255,g:255,b:255};
+  lastSvg = '';
+  $('fileImage').value = '';
+  $('fileStl').value = '';
+  $('threshold').value = 45;
+  $('invert').checked = false;
+  $('cleanup').checked = true;
+  $('projection').value = 'z';
+  $('stlResolution').value = 900;
+  $('realWidth').value = 100;
+  $('simplify').value = 0.8;
+  $('smooth').value = 2;
+  $('padding').value = 2;
+  setCanvasSize(originalCanvas,300,180);
+  setCanvasSize(maskCanvas,300,180);
+  clearCanvas(originalCanvas);
+  clearCanvas(maskCanvas);
+  clearSvg();
+  updateValues();
+  updateSwatch();
+  setStatus('Reset complete. Choose an image or STL and load a file.');
+}
+
+/* ---------- Image to mask ---------- */
+function autoBackgroundFromCorners(){
+  const w = originalCanvas.width, h = originalCanvas.height;
+  const img = octx.getImageData(0,0,w,h).data;
+  const samples = [];
+  const size = Math.max(3, Math.round(Math.min(w,h)*0.04));
+  const regions = [[0,0],[w-size,0],[0,h-size],[w-size,h-size]];
+  for(const [sx,sy] of regions){
+    for(let y=sy;y<sy+size;y+=2){
+      for(let x=sx;x<sx+size;x+=2){
+        const i = (y*w+x)*4;
+        samples.push([img[i],img[i+1],img[i+2]]);
+      }
+    }
+  }
+  samples.sort((a,b)=>(a[0]+a[1]+a[2])-(b[0]+b[1]+b[2]));
+  const mid = samples[Math.floor(samples.length/2)] || [255,255,255];
+  bg = {r:mid[0], g:mid[1], b:mid[2]};
+  updateSwatch();
+}
+function colorDist(r,g,b){
+  const dr=r-bg.r, dg=g-bg.g, db=b-bg.b;
+  return Math.sqrt(dr*dr+dg*dg+db*db);
+}
+function processImage(){
+  if(!loadedImage){ setStatus('Load an image first.', 'err'); return; }
+  const w = originalCanvas.width, h = originalCanvas.height;
+  const data = octx.getImageData(0,0,w,h).data;
+  const threshold = Number($('threshold').value);
+  const invert = $('invert').checked;
+  let mask = new Uint8Array(w*h);
+  for(let i=0,p=0;i<data.length;i+=4,p++){
+    let isObj = data[i+3] > 20 && colorDist(data[i],data[i+1],data[i+2]) > threshold;
+    if(invert) isObj = !isObj;
+    mask[p] = isObj ? 1 : 0;
+  }
+  finishMask(mask,w,h,'image');
+}
+
+/* ---------- STL to mask ---------- */
+function parseSTL(buffer){
+  const dv = new DataView(buffer);
+  if(buffer.byteLength >= 84){
+    const n = dv.getUint32(80,true);
+    if(84 + n*50 === buffer.byteLength){
+      const pos = new Float32Array(n*9);
+      let off = 84;
+      for(let t=0;t<n;t++){
+        off += 12;
+        for(let j=0;j<9;j++){ pos[t*9+j] = dv.getFloat32(off,true); off += 4; }
+        off += 2;
+      }
+      return pos;
+    }
+  }
+  const text = new TextDecoder().decode(buffer);
+  if(!/^\s*solid/i.test(text)) throw new Error('Unrecognized STL file.');
+  const re = /vertex\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)/g;
+  const vals = [];
+  let m;
+  while((m = re.exec(text))) vals.push(+m[1], +m[2], +m[3]);
+  if(vals.length < 9 || vals.length % 9 !== 0) throw new Error('Invalid or incomplete ASCII STL.');
+  return new Float32Array(vals);
+}
+function projectVertex(x,y,z,axis){
+  if(axis === 'x') return [y,z];
+  if(axis === 'y') return [x,z];
+  return [x,y];
+}
+function processSTL(){
+  if(!stlTriangles){ setStatus('Load an STL file first.', 'err'); return; }
+  const axis = $('projection').value;
+  const pts2 = [];
+  for(let i=0;i<stlTriangles.length;i+=3){
+    pts2.push(projectVertex(stlTriangles[i], stlTriangles[i+1], stlTriangles[i+2], axis));
+  }
+  const b = bbox(pts2);
+  if(!(b.w > 0 && b.h > 0)){ setStatus('The STL projection has zero extent. Try a different axis.', 'err'); return; }
+  const maxPx = Number($('stlResolution').value);
+  const padPx = 20;
+  const scale = (maxPx - 2*padPx) / Math.max(b.w,b.h);
+  const W = Math.max(60, Math.ceil(b.w*scale + 2*padPx));
+  const H = Math.max(60, Math.ceil(b.h*scale + 2*padPx));
+  setCanvasSize(originalCanvas,W,H);
+  setCanvasSize(maskCanvas,W,H);
+
+  octx.clearRect(0,0,W,H);
+  octx.fillStyle = '#f8fafc';
+  octx.fillRect(0,0,W,H);
+
+  // Disegna ogni triangolo separatamente.
+  // Questo evita che il riempimento canvas annulli triangoli con orientamento opposto
+  // quando l'STL contiene facce clockwise/counter-clockwise miste.
+  octx.fillStyle = '#1d2b34';
+  for(let i=0;i<pts2.length;i+=3){
+    const a = pix(pts2[i], b, scale, padPx, H);
+    const c = pix(pts2[i+1], b, scale, padPx, H);
+    const d = pix(pts2[i+2], b, scale, padPx, H);
+    octx.beginPath();
+    octx.moveTo(a[0],a[1]);
+    octx.lineTo(c[0],c[1]);
+    octx.lineTo(d[0],d[1]);
+    octx.closePath();
+    octx.fill();
+  }
+
+  const data = octx.getImageData(0,0,W,H).data;
+  let mask = new Uint8Array(W*H);
+  for(let p=0,i=0;p<mask.length;p++,i+=4){
+    mask[p] = data[i] < 120 ? 1 : 0;
+  }
+
+  // Chiusura leggera: riempie micro-fessure tra triangoli e rende il contorno continuo.
+  mask = closeMask(mask,W,H,1);
+  finishMask(mask,W,H,'STL');
+}
+function pix(p,b,scale,pad,H){
+  const x = (p[0]-b.minX)*scale + pad;
+  const y = H - ((p[1]-b.minY)*scale + pad);
+  return [x,y];
+}
+
+/* ---------- Mask to SVG ---------- */
+function finishMask(mask,w,h,label){
+  if($('cleanup').checked && label !== 'STL'){
+    mask = closeMask(mask,w,h,1);
+    mask = openMask(mask,w,h,1);
+  }
+  const comp = largestComponent(mask,w,h);
+  if(!comp || comp.count < 20){
+    drawMask(mask,w,h);
+    clearSvg();
+    setStatus(`No outline detected from source ${label}.`, 'err');
+    return;
+  }
+  drawMask(comp.mask,w,h);
+  const boundary = traceBoundary(comp.mask,w,h);
+  if(!boundary || boundary.length < 12){
+    clearSvg();
+    setStatus('Outline not detected. Try different parameters or a cleaner file.', 'err');
+    return;
+  }
+  const result = boundaryToSvg(boundary);
+  lastSvg = result.svg;
+  $('download').disabled = false;
+  showSvgPreview(lastSvg);
+  setStatus(`Outline generated from ${label}.\nBoundary points: ${boundary.length} → ${result.pts.length}\nSVG: ${result.width.toFixed(1)} × ${result.height.toFixed(1)} mm`, 'ok');
+}
+function drawMask(mask,w,h){
+  setCanvasSize(maskCanvas,w,h);
+  const out = mctx.createImageData(w,h);
+  for(let p=0,i=0;p<mask.length;p++,i+=4){
+    const v = mask[p] ? 30 : 245;
+    out.data[i]=v; out.data[i+1]=v; out.data[i+2]=v; out.data[i+3]=255;
+  }
+  mctx.putImageData(out,0,0);
+}
+function showSvgPreview(svgText){
+  const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+  const svg = doc.querySelector('svg');
+  const preview = $('svgPreview');
+  preview.innerHTML = '';
+  if(!svg) return;
+  const vb = svg.getAttribute('viewBox') || `0 0 ${parseFloat(svg.getAttribute('width'))||100} ${parseFloat(svg.getAttribute('height'))||100}`;
+  preview.setAttribute('viewBox', vb);
+  preview.innerHTML = '<rect width="100%" height="100%" fill="#f8fafc"/>' + svg.innerHTML;
+  preview.querySelectorAll('path,polygon,polyline,rect,circle,ellipse').forEach(el=>{
+    if(!el.getAttribute('fill')) el.setAttribute('fill','#111827');
+    el.setAttribute('stroke','#16a34a');
+    el.setAttribute('stroke-width','0.4');
+  });
+}
+
+/* ---------- Morphology / components ---------- */
+function dilate(mask,w,h){
+  const out = new Uint8Array(mask.length);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    let v=0;
+    for(let dy=-1;dy<=1 && !v;dy++) for(let dx=-1;dx<=1;dx++){
+      const xx=x+dx, yy=y+dy;
+      if(xx>=0&&xx<w&&yy>=0&&yy<h&&mask[yy*w+xx]){v=1;break;}
+    }
+    out[y*w+x]=v;
+  }
+  return out;
+}
+function erode(mask,w,h){
+  const out = new Uint8Array(mask.length);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    let v=1;
+    for(let dy=-1;dy<=1 && v;dy++) for(let dx=-1;dx<=1;dx++){
+      const xx=x+dx, yy=y+dy;
+      if(xx<0||xx>=w||yy<0||yy>=h||!mask[yy*w+xx]){v=0;break;}
+    }
+    out[y*w+x]=v;
+  }
+  return out;
+}
+function closeMask(mask,w,h,n){ let m=mask; for(let i=0;i<n;i++)m=dilate(m,w,h); for(let i=0;i<n;i++)m=erode(m,w,h); return m; }
+function openMask(mask,w,h,n){ let m=mask; for(let i=0;i<n;i++)m=erode(m,w,h); for(let i=0;i<n;i++)m=dilate(m,w,h); return m; }
+
+function largestComponent(mask,w,h){
+  const seen = new Uint8Array(mask.length);
+  const qx = new Int32Array(mask.length), qy = new Int32Array(mask.length);
+  let best = [], bestCount = 0;
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const start = y*w+x;
+    if(!mask[start] || seen[start]) continue;
+    let head=0, tail=0, cells=[];
+    qx[tail]=x; qy[tail]=y; tail++; seen[start]=1;
+    while(head<tail){
+      const cx=qx[head], cy=qy[head]; head++;
+      cells.push(cy*w+cx);
+      const nb = [[1,0],[-1,0],[0,1],[0,-1]];
+      for(const [dx,dy] of nb){
+        const nx=cx+dx, ny=cy+dy;
+        if(nx>=0&&nx<w&&ny>=0&&ny<h){
+          const j=ny*w+nx;
+          if(mask[j] && !seen[j]){seen[j]=1; qx[tail]=nx; qy[tail]=ny; tail++;}
+        }
+      }
+    }
+    if(cells.length > bestCount){bestCount=cells.length; best=cells;}
+  }
+  if(!bestCount) return null;
+  const out = new Uint8Array(mask.length);
+  for(const i of best) out[i]=1;
+  return {mask:out, count:bestCount};
+}
+function traceBoundary(mask,W,H){
+  const dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
+  const dirIndex = new Map(dirs.map((d,i)=>[d[0]+','+d[1],i]));
+  const inside=(x,y)=>x>=0&&x<W&&y>=0&&y<H&&mask[y*W+x];
+  const isBoundary=(x,y)=>inside(x,y)&&(!inside(x+1,y)||!inside(x-1,y)||!inside(x,y+1)||!inside(x,y-1));
+  let sx=-1, sy=-1;
+  outer: for(let y=0;y<H;y++) for(let x=0;x<W;x++) if(isBoundary(x,y)){sx=x; sy=y; break outer;}
+  if(sx<0) return null;
+  let cx=sx, cy=sy, back=4;
+  const startBack = back;
+  const pts=[];
+  const maxSteps = Math.max(1000, W*H*4);
+  for(let step=0; step<maxSteps; step++){
+    pts.push([cx,cy]);
+    let found=-1, prev=-1;
+    for(let k=1;k<=8;k++){
+      const di=(back+k)%8;
+      if(inside(cx+dirs[di][0], cy+dirs[di][1])){ found=di; prev=(back+k-1)%8; break; }
+    }
+    if(found<0) break;
+    const nx=cx+dirs[found][0], ny=cy+dirs[found][1];
+    const bx=cx+dirs[prev][0]-nx, by=cy+dirs[prev][1]-ny;
+    const nb=dirIndex.get(bx+','+by);
+    cx=nx; cy=ny; back = nb===undefined ? (found+4)%8 : nb;
+    if(cx===sx && cy===sy && back===startBack && step>8) break;
+  }
+  const clean=[];
+  for(const p of pts){
+    const last=clean[clean.length-1];
+    if(!last||last[0]!==p[0]||last[1]!==p[1]) clean.push(p);
+  }
+  return clean.length>=8 ? clean : null;
+}
+
+/* ---------- Geometry helpers ---------- */
+function bbox(pts){
+  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  for(const p of pts){
+    if(p[0]<minX)minX=p[0];
+    if(p[0]>maxX)maxX=p[0];
+    if(p[1]<minY)minY=p[1];
+    if(p[1]>maxY)maxY=p[1];
+  }
+  return {minX,minY,maxX,maxY,w:maxX-minX,h:maxY-minY};
+}
+function distPointLine(p,a,b){
+  const x=p[0],y=p[1], x1=a[0],y1=a[1], x2=b[0],y2=b[1];
+  const dx=x2-x1, dy=y2-y1;
+  if(dx===0 && dy===0) return Math.hypot(x-x1,y-y1);
+  return Math.abs(dy*x-dx*y+x2*y1-y2*x1)/Math.hypot(dx,dy);
+}
+function rdp(points, eps){
+  if(points.length<3 || eps<=0) return points.slice();
+  let maxD=0, idx=0;
+  const a=points[0], b=points[points.length-1];
+  for(let i=1;i<points.length-1;i++){
+    const d=distPointLine(points[i],a,b);
+    if(d>maxD){idx=i;maxD=d;}
+  }
+  if(maxD>eps){
+    const left=rdp(points.slice(0,idx+1),eps);
+    const right=rdp(points.slice(idx),eps);
+    return left.slice(0,-1).concat(right);
+  }
+  return [a,b];
+}
+function smoothClosed(pts, passes){
+  let q=pts.slice();
+  for(let s=0;s<passes;s++){
+    const n=q.length, out=[];
+    for(let i=0;i<n;i++){
+      const a=q[(i-1+n)%n], b=q[i], c=q[(i+1)%n];
+      out.push([(a[0]+2*b[0]+c[0])/4, (a[1]+2*b[1]+c[1])/4]);
+    }
+    q=out;
+  }
+  return q;
+}
+function round(n){ return Math.round(n*1000)/1000; }
+
+function boundaryToSvg(boundary){
+  const b0 = bbox(boundary);
+  const realW = Number($('realWidth').value);
+  const pad = Number($('padding').value);
+  const scale = realW / Math.max(1, b0.w);
+  let pts = boundary.map(p=>[(p[0]-b0.minX)*scale + pad, (p[1]-b0.minY)*scale + pad]);
+  const smooth = Number($('smooth').value);
+  if(smooth>0) pts = smoothClosed(pts, smooth);
+  const eps = Number($('simplify').value);
+  let closed = pts.concat([pts[0]]);
+  let simple = rdp(closed, eps);
+  if(simple.length>1 && simple[0][0]===simple[simple.length-1][0] && simple[0][1]===simple[simple.length-1][1]) simple.pop();
+  if(simple.length<8) simple = pts;
+  const b = bbox(simple);
+  const width = b.w + pad*2;
+  const height = b.h + pad*2;
+  simple = simple.map(p=>[p[0]-b.minX+pad, p[1]-b.minY+pad]);
+  const path = 'M ' + simple.map(p=>`${round(p[0])} ${round(p[1])}`).join(' L ') + ' Z';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${round(width)}mm" height="${round(height)}mm" viewBox="0 0 ${round(width)} ${round(height)}">
+  <path id="outline" d="${path}" fill="black"/>
+</svg>
+`;
+  return {svg, pts:simple, width, height};
+}
+</script>
+</body>
+</html>
